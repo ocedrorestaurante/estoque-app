@@ -250,6 +250,14 @@ main{max-width:720px;margin:0 auto;padding-top:14px;}
 .banner-warning{background:var(--warning-soft);color:var(--warning);}
 .banner-info{background:var(--primary-soft);color:var(--primary-strong);}
 .section-intro{color:var(--ink-dim);font-size:0.85rem;margin-bottom:14px;}
+.last-tag{font-size:0.67rem;color:var(--ink);background:var(--bg-raised);border:1px dashed var(--line-strong);border-radius:6px;padding:1px 6px;font-family:var(--font-mono);}
+.same-btn{flex:none;border:1px solid var(--line-strong);background:var(--surface);color:var(--primary-strong);border-radius:9px;padding:7px 8px;font-size:0.72rem;font-weight:700;cursor:pointer;white-space:nowrap;}
+.same-btn:active{background:var(--primary-soft);}
+.hist-del-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:0.8rem;}
+.lbl-edit{flex-basis:100%;margin-top:10px;display:flex;flex-direction:column;gap:8px;}
+.lbl-edit-line{display:flex;align-items:center;gap:10px;}
+.lbl-edit-line span{flex:1;font-size:0.85rem;}
+.lbl-edit-line input{width:80px;padding:8px;border-radius:9px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);text-align:center;}
 .mv-help{background:var(--bg-raised);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:14px;font-size:0.8rem;color:var(--ink-dim);line-height:1.4;}
 .mv-row{padding:11px 14px;border-bottom:1px solid var(--line);}
 .mv-row:last-child{border-bottom:none;}
@@ -544,6 +552,7 @@ var state = {
 };
 state.extras = []; state.extrasReady = false;
 state.moves = []; state.movesReady = false; state.userId = '';
+state.catSearch = ''; state.histConfirm = null; state.histOldConfirm = false; state.lblEdit = null;
 state.labelProducts = {}; state.labelRules = {}; state.labelItems = {}; state.labelQueue = {}; state.labelCfg = {width:60,height:60}; state.labelStationAt = ''; state.lblCfgDraft = null; state.lblStation = false;
 state.lblSeg = 'gerar'; state.lbl = {productId:'', storageType:'', date:'', weight:'', copies:'1'};
 state.lblRule = {productId:'', storageType:'Refrigerado', days:''}; state.lblNewProd = ''; state.lblConfirm = null;
@@ -620,9 +629,9 @@ function packInputsHtml(it, sector, extraAttr){
   var pp = packParts(it, sector);
   var last = (it.currentCount === null || it.currentCount === undefined) ? null : packSplit(it, it.currentCount);
   return '<div class="pack-in" data-id="'+it.id+'" data-sector="'+esc(sector)+'"'+(extraAttr||'')+'>' +
-    '<label><input type="text" inputmode="numeric" data-action="pack-input" data-part="cx" value="'+esc(pp.cx)+'" placeholder="'+(last ? 'ant. '+last.cx : '—')+'" aria-label="'+esc(packWord(it, 2))+' fechadas de '+esc(it.product)+'"><span>'+esc(packWord(it, 2))+'</span></label>' +
+    '<label><input type="text" inputmode="numeric" data-action="pack-input" data-part="cx" value="'+esc(pp.cx)+'" placeholder="—" aria-label="'+esc(packWord(it, 2))+' fechadas de '+esc(it.product)+'"><span>'+esc(packWord(it, 2))+'</span></label>' +
     '<span class="pack-plus">+</span>' +
-    '<label><input type="text" inputmode="numeric" data-action="pack-input" data-part="un" value="'+esc(pp.un)+'" placeholder="'+(last ? 'ant. '+last.un : '—')+'" aria-label="Unidades soltas de '+esc(it.product)+'"><span>soltas</span></label>' +
+    '<label><input type="text" inputmode="numeric" data-action="pack-input" data-part="un" value="'+esc(pp.un)+'" placeholder="—" aria-label="Unidades soltas de '+esc(it.product)+'"><span>soltas</span></label>' +
   '</div>';
 }
 function packTag(it){ return packOf(it) ? '<span class="tag">'+esc(it.unit||'caixa')+' c/ '+packOf(it)+'</span>' : '<span class="tag">'+esc(it.unit||'')+'</span>'; }
@@ -1039,14 +1048,16 @@ function renderItemRow(it, draft){
   var low = !nc && val !== '' && isLow(Object.assign({}, it, {currentCount: num(val)}));
   var last = (it.currentCount === null || it.currentCount === undefined) ? '' : fmtQty(it.currentCount);
   var noteBtn = it.notes ? '<button class="icon-btn" style="width:20px;height:20px;border:none;background:none;" data-action="show-note" data-id="'+it.id+'" title="Observação">'+ICONS.note+'</button>' : '';
+  var hasLast = it.currentCount !== null && it.currentCount !== undefined;
+  var sameBtn = (!nc && hasLast && !isFilled(raw)) ? '<button class="same-btn" data-action="same-last" data-id="'+it.id+'" title="Contei o mesmo número da última contagem">= Igual</button>' : '';
   var controls = nc
     ? '<button class="nc-chip" data-action="nc-toggle" data-id="'+it.id+'">Não contado<small>desfazer</small></button>'
     : packOf(it)
-    ? packInputsHtml(it, it.sector) +
+    ? sameBtn + packInputsHtml(it, it.sector) +
       '<button class="nc-btn" data-action="nc-toggle" data-id="'+it.id+'" title="Marcar como não contado" aria-label="Marcar '+esc(it.product)+' como não contado">'+ICONS.skip+'</button>'
-    : '<div class="stepper">' +
+    : sameBtn + '<div class="stepper">' +
         '<button data-action="step" data-id="'+it.id+'" data-dir="-1" aria-label="Diminuir">−</button>' +
-        '<input type="text" inputmode="decimal" data-action="qty-input" data-id="'+it.id+'" value="'+esc(val)+'" placeholder="'+(last ? 'ant. '+esc(last) : '—')+'" aria-label="Quantidade de '+esc(it.product)+'">' +
+        '<input type="text" inputmode="decimal" data-action="qty-input" data-id="'+it.id+'" value="'+esc(val)+'" placeholder="—" aria-label="Quantidade de '+esc(it.product)+'">' +
         '<button data-action="step" data-id="'+it.id+'" data-dir="1" aria-label="Aumentar">+</button>' +
       '</div>' +
       '<button class="nc-btn" data-action="nc-toggle" data-id="'+it.id+'" title="Marcar como não contado" aria-label="Marcar '+esc(it.product)+' como não contado">'+ICONS.skip+'</button>';
@@ -1058,6 +1069,7 @@ function renderItemRow(it, draft){
       '<div class="item-sub">' +
         packTag(it) +
         (it.minStock!==null&&it.minStock!==undefined ? '<span class="tag">mín '+fmtQty(it.minStock)+'</span>' : '') +
+        (hasLast ? '<span class="last-tag">última: '+esc(fmtCount(it, it.currentCount))+(it.lastCountedAt?' ('+shortDateBR(it.lastCountedAt)+')':'')+'</span>' : '') +
         (supplierLabel(it) ? '<span class="tag">'+esc(supplierLabel(it))+'</span>' : '') +
         (function(){ var es = estimateOf(it); return es ? '<span class="tag mv-tag">esperado ~'+esc(fmtCount(it, es.now))+'</span>' : ''; })() +
         (low ? '<span class="tag low-tag">abaixo do mínimo</span>' : '') +
@@ -1209,9 +1221,10 @@ function renderCatalog(){
     '<button class="'+(state.catalogSeg==='fornecedores'?'active':'')+'" data-action="catalog-seg" data-seg="fornecedores">Fornecedores ('+suppliersArray().length+')</button>' +
     (isAdmin() ? '<button class="'+(state.catalogSeg==='acessos'?'active':'')+'" data-action="catalog-seg" data-seg="acessos">Acessos</button>' : '') +
   '</div>';
-  if(state.catalogSeg==='itens') return seg + renderCatalogItems();
   if(state.catalogSeg==='acessos' && isAdmin()) return seg + renderAcessos();
-  return seg + renderCatalogSuppliers();
+  var search = '<div class="search-wrap">'+ICONS.search+'<input type="search" id="cat-search" autocomplete="off" placeholder="'+(state.catalogSeg==='itens' ? 'Buscar item, categoria, fornecedor ou código...' : 'Buscar fornecedor...')+'" value="'+esc(state.catSearch)+'"></div>';
+  if(state.catalogSeg==='itens') return seg + search + renderCatalogItems();
+  return seg + search + renderCatalogSuppliers();
 }
 
 // ---------- Acessos (senhas dos postos) ----------
@@ -1275,9 +1288,15 @@ async function savePostoPass(form){
   }
 }
 
+function normTxt(v){ return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function catMatch(it, q){
+  if(!q) return true;
+  return [it.product, it.category, SECTOR_LABEL[it.sector], supplierLabel(it), (it.barcodes||[]).join(' ')].some(function(v){ return normTxt(v).indexOf(q) !== -1; });
+}
 function renderCatalogItems(){
   var fab = '<div class="fab-row"><button class="btn btn-primary" data-action="open-item-form">'+ICONS.plus+' Novo item</button></div>';
-  var items = itemsArray().slice().sort(function(a,b){
+  var cq = normTxt(state.catSearch.trim());
+  var items = itemsArray().filter(function(it){ return catMatch(it, cq); }).sort(function(a,b){
     if(a.sector!==b.sector) return SEED.sectors.indexOf(a.sector)-SEED.sectors.indexOf(b.sector);
     if(a.category!==b.category) return (a.category||'').localeCompare(b.category||'','pt-BR');
     return a.product.localeCompare(b.product,'pt-BR');
@@ -1298,12 +1317,13 @@ function renderCatalogItems(){
     }).join('');
     return '<div class="category"><div class="category-head" style="cursor:default;"><h3>'+esc(SECTOR_LABEL[sector]||sector)+' · '+esc(cat)+'</h3></div><div class="category-body">'+rows+'</div></div>';
   }).join('');
-  return fab + (body || '<div class="empty-state">'+ICONS.catalog+'<div>Nenhum item cadastrado ainda.</div></div>');
+  return fab + (cq ? '<div class="section-intro" style="margin-bottom:10px">'+items.length+(items.length===1?' item encontrado':' itens encontrados')+'</div>' : '') + (body || '<div class="empty-state">'+ICONS.catalog+'<div>'+(cq ? 'Nenhum item encontrado para "'+esc(state.catSearch)+'".' : 'Nenhum item cadastrado ainda.')+'</div></div>');
 }
 
 function renderCatalogSuppliers(){
   var fab = '<div class="fab-row"><button class="btn btn-primary" data-action="open-supplier-form">'+ICONS.plus+' Novo fornecedor</button></div>';
-  var rows = suppliersArray().map(function(s){
+  var sq = normTxt(state.catSearch.trim());
+  var rows = suppliersArray().filter(function(s){ return !sq || [s.name, s.contact, s.cnpj, s.notes].some(function(v){ return normTxt(v).indexOf(sq) !== -1; }); }).map(function(s){
     return '' +
     '<div class="card" style="margin-bottom:8px;padding:12px 14px;">' +
       '<div class="card-head" style="margin-bottom:0;">' +
@@ -1317,7 +1337,7 @@ function renderCatalogSuppliers(){
       '</div>' +
     '</div>';
   }).join('');
-  return fab + (rows || '<div class="empty-state">'+ICONS.catalog+'<div>Nenhum fornecedor cadastrado ainda.</div></div>');
+  return fab + (rows || '<div class="empty-state">'+ICONS.catalog+'<div>'+(sq ? 'Nenhum fornecedor encontrado.' : 'Nenhum fornecedor cadastrado ainda.')+'</div></div>');
 }
 
 // ---------- History tab ----------
@@ -1326,6 +1346,14 @@ function renderHistory(){
     return '<div class="empty-state">'+ICONS.history+'<div>Nenhuma contagem finalizada ainda.<br>Assim que você finalizar uma contagem, ela aparece aqui.</div></div>';
   }
   var ls = lockedSector();
+  var oldTool = '';
+  if(isAdmin()){
+    var cut = new Date(); cut.setMonth(cut.getMonth() - 3);
+    oldTool = state.histOldConfirm
+      ? '<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-size:.85rem;margin-bottom:8px">Apagar <b>todas</b> as contagens feitas antes de <b>'+cut.toLocaleDateString('pt-BR')+'</b>? Não dá para desfazer. O estoque atual dos itens não muda.</div>' +
+        '<div style="display:flex;gap:8px"><button class="btn btn-danger btn-sm" data-action="hist-old-yes">Apagar</button><button class="btn btn-ghost btn-sm" data-action="hist-old-no">Cancelar</button></div></div>'
+      : '<div class="fab-row" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" data-action="hist-old">'+ICONS.trash+' Apagar contagens com mais de 3 meses</button></div>';
+  }
   var rows = state.sessions.filter(function(s){ return !ls || s.sector === ls; }).map(function(s){
     var open = !!state.historyOpen[s.id];
     var data = sessionRows(s);
@@ -1349,11 +1377,13 @@ function renderHistory(){
       '<div class="history-detail">'+detail +
         '<div class="hist-actions">' +
           '<button class="btn btn-primary btn-sm" data-action="share-open" data-id="'+s.id+'">'+ICONS.pdf+' Enviar PDF</button>' +
+          (isAdmin() && state.histConfirm !== String(s.id) ? '<button class="btn btn-ghost btn-sm" data-action="hist-del" data-id="'+s.id+'">'+ICONS.trash+' Apagar</button>' : '') +
         '</div>' +
+        (isAdmin() && state.histConfirm === String(s.id) ? '<div class="hist-del-confirm"><span>Apagar esta contagem do histórico? O estoque atual dos itens não muda.</span><button class="btn btn-danger btn-sm" data-action="hist-del-yes" data-id="'+s.id+'">Apagar</button><button class="btn btn-ghost btn-sm" data-action="hist-del-no">Cancelar</button></div>' : '') +
       '</div>' +
     '</div>';
   }).join('');
-  return rows;
+  return oldTool + rows;
 }
 
 
@@ -1937,6 +1967,7 @@ function modalItemForm(m){
       '<label class="check-row"><input type="checkbox" name="daily"'+(it&&it.daily?' checked':'')+'> Entra na contagem diária</label>' +
       '<div class="field"><label>Observações</label><textarea name="notes">'+esc(it?it.notes:'')+'</textarea></div>' +
       '<div class="modal-actions">' +
+        (it && isAdmin() ? '<button type="button" class="btn btn-ghost" data-action="item-label" data-id="'+it.id+'" style="margin-right:auto">'+ICONS.labels+' Etiqueta</button>' : '') +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button>' +
         '<button type="submit" class="btn btn-primary">Salvar</button>' +
       '</div>' +
@@ -2705,6 +2736,43 @@ async function deleteMove(id){
   }catch(e){ console.error(e); setToast('Não foi possível apagar.'); }
 }
 
+// ---------- Apagar contagens do histórico (só gerência) ----------
+async function deleteSession(id){
+  if(!isAdmin() || !sb) return;
+  try{
+    var r = await sb.from('sessions').delete().eq('id', id).select('id');
+    if(r.error) throw r.error;
+    if(!r.data || !r.data.length){ setToast('O banco não deixou apagar. Rode o historico-apagar-supabase.sql.'); return; }
+    state.sessions = state.sessions.filter(function(x){ return String(x.id) !== String(id); });
+    state.histConfirm = null; setToast('Contagem apagada.'); render();
+  }catch(e){ console.error(e); setToast('Não foi possível apagar.'); }
+}
+async function deleteOldSessions(){
+  if(!isAdmin() || !sb) return;
+  var cut = new Date(); cut.setMonth(cut.getMonth() - 3);
+  try{
+    var r = await sb.from('sessions').delete().lt('created_at', cut.toISOString()).select('id');
+    if(r.error) throw r.error;
+    var n = (r.data || []).length;
+    state.histOldConfirm = false;
+    setToast(n ? n + (n===1 ? ' contagem apagada.' : ' contagens apagadas.') : 'Nenhuma contagem com mais de 3 meses.');
+    await loadTable('sessions'); render();
+  }catch(e){ console.error(e); setToast('Não foi possível apagar.'); }
+}
+
+// ---------- Botão Etiqueta no Catálogo ----------
+function openItemLabel(itemId){
+  var it = state.items[itemId]; if(!it || !isAdmin()) return;
+  var found = lblProducts().filter(function(p){ return p.itemId === itemId; })[0] || state.labelProducts[slugify(it.product)];
+  var pid;
+  if(found){ pid = found.id; if(!found.itemId) lblWrite('labelProducts', pid, Object.assign({}, found, {id: undefined, itemId: itemId})); }
+  else { pid = slugify(it.product); lblWrite('labelProducts', pid, {name: it.product, itemId: itemId}); }
+  state.modal = null; renderModal();
+  state.tab = 'labels'; state.lblSeg = 'produtos'; state.lblEdit = pid; render();
+  setToast(found ? 'Produto já está nas etiquetas: ajuste a validade.' : 'Produto criado nas etiquetas: coloque a validade.');
+  setTimeout(function(){ var f = document.getElementById('lbl-ed-0'); if(f){ f.scrollIntoView({block:'center'}); f.focus(); } }, 60);
+}
+
 // ================= EVENTS =================
 document.addEventListener('click', function(e){
   var el = e.target.closest('[data-action]');
@@ -2727,6 +2795,17 @@ document.addEventListener('click', function(e){
       state.draft[state.sector][id] = String(n);
       render(); return;
     }
+    if(action==='same-last'){
+      var sid2 = el.getAttribute('data-id'), sit = state.items[sid2]; if(!sit || sit.currentCount == null) return;
+      draftOf(sit.sector)[sid2] = String(sit.currentCount); delete state.packDraft[sid2]; buzz(); render(); return;
+    }
+    if(action==='hist-del'){ state.histConfirm = el.getAttribute('data-id'); render(); return; }
+    if(action==='hist-del-no'){ state.histConfirm = null; render(); return; }
+    if(action==='hist-del-yes'){ deleteSession(el.getAttribute('data-id')); return; }
+    if(action==='hist-old'){ state.histOldConfirm = true; render(); return; }
+    if(action==='hist-old-no'){ state.histOldConfirm = false; render(); return; }
+    if(action==='hist-old-yes'){ deleteOldSessions(); return; }
+    if(action==='item-label'){ openItemLabel(el.getAttribute('data-id')); return; }
     if(action==='mv-add'){ addMove(el.getAttribute('data-id'), parseFloat(el.getAttribute('data-dir')), el); return; }
     if(action==='mv-del'){ deleteMove(el.getAttribute('data-id')); return; }
     if(action==='finalize'){ finalizeCount(false); return; }
@@ -2833,6 +2912,9 @@ document.addEventListener('input', function(e){
     var row = e.target.closest('.item-row');
     if(row){ row.classList.toggle('low', low); }
     updateFinalizeBarOnly();
+  } else if(e.target.id === 'cat-search'){
+    state.catSearch = e.target.value; render();
+    var cs = document.getElementById('cat-search'); if(cs){ cs.focus(); try{ cs.selectionStart = cs.selectionEnd = cs.value.length; }catch(err){} }
   } else if(e.target.id === 'search-input'){
     state.search = e.target.value; render();
     var si = document.getElementById('search-input'); if(si){ si.focus(); si.selectionStart = si.selectionEnd = si.value.length; }
@@ -2971,14 +3053,14 @@ async function loadLabelDocs(){
   setTimeout(lblProcessQueue, 0);
 }
 function renderLabels(){
-  var segs = isEquipe() ? [['gerar','Gerar']] : [['gerar','Gerar'],['produtos','Produtos'],['validade','Validades'],['impressao','Impressão']];
+  var segs = isEquipe() ? [['gerar','Imprimir']] : [['gerar','Imprimir'],['produtos','Produtos'],['validade','Validades']];
   if(isEquipe()) state.lblSeg = 'gerar';
   var seg = '<div class="segmented">' + segs.map(function(s){
     return '<button class="'+(state.lblSeg===s[0]?'active':'')+'" data-action="lbl-seg" data-seg="'+s[0]+'">'+s[1]+'</button>';
   }).join('') + '</div>';
   if(state.lblSeg === 'produtos') return seg + renderLblProducts();
   if(state.lblSeg === 'validade') return seg + renderLblRules();
-  if(state.lblSeg === 'impressao') return seg + renderLblPrinting();
+  if(state.lblSeg === 'impressao') return seg + '<div class="fab-row"><button class="btn btn-ghost btn-sm" data-action="lbl-seg" data-seg="gerar">'+ICONS.left+' Voltar para Imprimir</button></div>' + renderLblPrinting();
   return seg + renderLblGenerate();
 }
 
@@ -3002,7 +3084,7 @@ function renderLblGenerate(){
 
   var form;
   if(!prods.length){
-    form = '<div class="empty-state">'+ICONS.labels+'<div>Cadastre os produtos na aba Produtos para gerar etiquetas.</div></div>';
+    form = '<div class="empty-state">'+ICONS.labels+'<div>Nenhum produto de etiqueta ainda. No Catálogo, abra o item e toque em <b>Etiqueta</b>.</div></div>';
   } else {
     form = '' +
     '<div class="card lbl-form">' +
@@ -3038,31 +3120,58 @@ function renderLblGenerate(){
     '</div>';
   }).join('') : '<div class="empty-state">'+ICONS.labels+'<div>Nenhuma etiqueta gerada ainda.</div></div>';
 
-  return form + '<div class="lbl-list"><h3 style="margin:18px 0 10px;font-size:1rem;">Etiquetas geradas <span class="mono" style="font-size:.78rem;color:var(--ink-dim);">('+items.length+')</span></h3>' + list + '</div>';
+  var cfgLink = isAdmin() ? '<div class="fab-row" style="justify-content:flex-start;margin-top:10px"><button class="btn btn-ghost btn-sm" data-action="lbl-seg" data-seg="impressao">Configurar impressora</button></div>' : '';
+  return form + cfgLink + '<div class="lbl-list"><h3 style="margin:18px 0 10px;font-size:1rem;">Etiquetas geradas <span class="mono" style="font-size:.78rem;color:var(--ink-dim);">('+items.length+')</span></h3>' + list + '</div>';
 }
 
 function renderLblProducts(){
   var prods = lblProducts();
-  var add = '' +
-  '<div class="card lbl-form">' +
-    '<div class="field"><label for="lbl-newprod">Novo produto</label><input type="text" id="lbl-newprod" placeholder="ex.: Molho de tomate" value="'+esc(state.lblNewProd)+'"></div>' +
-    '<button class="btn btn-primary btn-block" data-action="lbl-prod-add">'+ICONS.plus+' Adicionar produto</button>' +
-  '</div>';
+  var intro = '<p class="lbl-hint" style="margin-bottom:12px">Para cadastrar um produto, abra o item no <b>Catálogo</b> e toque em <b>Etiqueta</b>. Aqui você edita a validade de cada armazenamento.</p>';
   var rows = prods.map(function(p){
-    var n = lblRulesOf(p.id).length;
+    var rules = lblRulesOf(p.id);
+    var meta = rules.length ? rules.map(function(r){ return (LBL_TAG[r.storageType]||r.storageType)+' '+r.days+(Number(r.days)===1?' dia':' dias'); }).join(' · ') : 'sem validade cadastrada';
     var confirm = state.lblConfirm === p.id
       ? '<div class="confirm-row" style="flex-basis:100%;"><span>Excluir este produto e as validades dele?</span>' +
         '<button class="btn btn-danger btn-sm" data-action="lbl-prod-del-yes" data-id="'+esc(p.id)+'">Excluir</button>' +
         '<button class="btn btn-ghost btn-sm" data-action="lbl-cancel">Cancelar</button></div>' : '';
+    var edit = '';
+    if(state.lblEdit === p.id){
+      edit = '<div class="lbl-edit">' + LBL_TYPES.map(function(t, i){
+        var r = rules.filter(function(x){ return x.storageType === t; })[0];
+        return '<div class="lbl-edit-line"><span>'+esc(t)+'</span><input type="text" inputmode="numeric" id="lbl-ed-'+i+'" placeholder="não usa" value="'+(r?esc(r.days):'')+'" aria-label="Dias de validade '+esc(t)+'"><small>dias</small></div>';
+      }).join('') +
+      '<div class="lbl-hint" style="margin:0">Deixe vazio o armazenamento que não usa.</div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" data-action="lbl-edit-cancel">Cancelar</button><button class="btn btn-primary btn-sm" data-action="lbl-edit-save" data-id="'+esc(p.id)+'">Salvar</button></div>' +
+      '</div>';
+    }
     return '' +
     '<div class="lbl-row" style="flex-wrap:wrap;">' +
       '<div class="lbl-main"><div class="lbl-name">'+esc(p.name)+'</div>' +
-      '<div class="lbl-meta">'+n+(n===1?' validade cadastrada':' validades cadastradas')+'</div></div>' +
-      '<div class="row-actions"><button class="icon-btn" data-action="lbl-prod-del" data-id="'+esc(p.id)+'" aria-label="Excluir produto">'+ICONS.trash+'</button></div>' +
-      confirm +
+      '<div class="lbl-meta">'+esc(meta)+'</div></div>' +
+      '<div class="row-actions">' +
+        (state.lblEdit === p.id ? '' : '<button class="icon-btn" data-action="lbl-edit" data-id="'+esc(p.id)+'" aria-label="Editar validade">'+ICONS.edit+'</button>') +
+        '<button class="icon-btn" data-action="lbl-prod-del" data-id="'+esc(p.id)+'" aria-label="Excluir produto">'+ICONS.trash+'</button></div>' +
+      edit + confirm +
     '</div>';
   }).join('');
-  return add + '<div class="lbl-list" style="margin-top:14px;">' + (rows || '<div class="empty-state">'+ICONS.labels+'<div>Nenhum produto cadastrado ainda.</div></div>') + '</div>';
+  return intro + '<div class="lbl-list">' + (rows || '<div class="empty-state">'+ICONS.labels+'<div>Nenhum produto cadastrado ainda.</div></div>') + '</div>';
+}
+function lblSaveEdit(pid){
+  var p = state.labelProducts[pid]; if(!p) return;
+  var rules = lblRulesOf(pid), bad = false, jobs = [];
+  var vals = LBL_TYPES.map(function(t, i){ var f = document.getElementById('lbl-ed-'+i); return f ? f.value.trim() : ''; });
+  if(vals.some(function(v){ return v !== '' && !(parseInt(v, 10) >= 1); })){ setToast('Os dias precisam ser um número inteiro (ex.: 3).'); return; }
+  LBL_TYPES.forEach(function(t, i){
+    var v = vals[i];
+    var r = rules.filter(function(x){ return x.storageType === t; })[0];
+    if(v === ''){ if(r) jobs.push(lblRemove('labelRules', r.id)); return; }
+    var d = parseInt(v, 10);
+    if(!d || d < 1){ bad = true; return; }
+    if(!r || Number(r.days) !== d) jobs.push(lblWrite('labelRules', pid + '__' + slugify(t), {productId:pid, productName:p.name, storageType:t, days:d}));
+  });
+  if(bad){ setToast('Os dias precisam ser um número inteiro (ex.: 3).'); return; }
+  state.lblEdit = null; render();
+  Promise.all(jobs).then(function(){ setToast('Validade salva.'); render(); });
 }
 
 function renderLblRules(){
@@ -3280,6 +3389,9 @@ document.addEventListener('click', function(e){
   }
   if(a === 'lbl-del'){ lblRemove('labelItems', id).then(function(){ setToast('Etiqueta excluída.'); }); if(db) render(); return; }
   if(a === 'lbl-prod-add'){ lblAddProduct(); return; }
+  if(a === 'lbl-edit'){ state.lblEdit = id; state.lblConfirm = null; render(); var f0 = document.getElementById('lbl-ed-0'); if(f0) f0.focus(); return; }
+  if(a === 'lbl-edit-cancel'){ state.lblEdit = null; render(); return; }
+  if(a === 'lbl-edit-save'){ lblSaveEdit(id); return; }
   if(a === 'lbl-prod-del'){ state.lblConfirm = id; render(); return; }
   if(a === 'lbl-prod-del-yes'){ lblDeleteProduct(id); return; }
   if(a === 'lbl-cancel'){ state.lblConfirm = null; render(); return; }
