@@ -464,6 +464,15 @@ main.wide{max-width:1080px;}
 .bx-dark .bx-label,.bx-dark .bx-sub{color:#C9D2C3;}
 .bx-musgo{background:var(--primary-soft);border-color:transparent;}
 .bx-soon{background:transparent;border:1.5px dashed var(--line-strong);flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;}
+.bx-fin .fin-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+.bx-fin .fin-nums div{display:flex;flex-direction:column;min-width:0;}
+.bx-fin .fin-nums b{font-size:1.35rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;}
+.bx-fin .fin-nums span{font-size:.74rem;color:var(--ink-dim);margin-top:3px;}
+.bx-fin .fin-alert{background:var(--accent-soft);color:var(--warning);border-radius:12px;padding:9px 12px;font-weight:600;font-size:.9rem;}
+.bx-fin .fin-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line);}
+.bx-fin .fin-list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem;}
+.bx-fin .fin-list li span:last-child{font-family:var(--font-mono);font-size:.76rem;color:var(--ink-dim);white-space:nowrap;}
+@media (max-width:759px){ .bx-fin .fin-nums{grid-template-columns:repeat(2,minmax(0,1fr));} }
 .hm-grid{display:grid;grid-template-columns:repeat(12,18px);grid-template-rows:repeat(7,18px);grid-auto-flow:column;gap:4px;}
 .hm-grid span{border-radius:4px;background:var(--bg-raised);border:1px solid var(--line);}
 .hm-grid span.l1{background:#8FBBA0;border-color:transparent;}
@@ -860,6 +869,7 @@ async function loadAll(){
   state.online = 'connecting'; render();
   await Promise.all(['items','suppliers','sessions','settings','label_docs','extra_requests','stock_moves'].map(loadTable));
   await loadCustos();
+  await loadFinancas();
   render();
 }
 
@@ -874,6 +884,57 @@ async function loadCustos(){
     (r.data||[]).forEach(function(x){ (c[x.item_id] = c[x.item_id] || []).push(x); });
     state.custos = c;
   }catch(e){ console.warn('custos', e); state.custos = state.custos || {}; }
+}
+// ---------- Finanças (resumo do Financeiro no painel; só a gerência vê) ----------
+async function loadFinancas(){
+  if(!sb || !isAdmin()){ state.fin = null; return; }
+  try{
+    var hoje = new Date(); hoje.setHours(0,0,0,0);
+    var ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1), fim = new Date(hoje.getFullYear(), hoje.getMonth()+1, 1);
+    var iso = function(d){ return localDayKey(d); };
+    var r = await Promise.all([
+      sb.from('fin_notas').select('valor_total').eq('status','conferida').gte('data_entrada', iso(ini)).lt('data_entrada', iso(fim)).limit(2000),
+      sb.from('fin_parcelas').select('valor,vencimento,pago_em,fin_notas(fornecedor,status)').gte('vencimento', iso(ini)).lt('vencimento', iso(fim)).limit(2000),
+      sb.from('fin_parcelas').select('valor,vencimento,pago_em,fin_notas(fornecedor,status)').is('pago_em', null).lt('vencimento', iso(fim)).order('vencimento',{ascending:true}).limit(500)
+    ]);
+    if(r[0].error) throw r[0].error; if(r[1].error) throw r[1].error; if(r[2].error) throw r[2].error;
+    var ok = function(p){ return !p.fin_notas || p.fin_notas.status !== 'a_conferir'; };
+    var f = {mes: ini, compras:0, aPagar:0, pago:0, vencidas:[], proximas:[]};
+    (r[0].data||[]).forEach(function(n){ f.compras += Number(n.valor_total)||0; });
+    (r[1].data||[]).filter(ok).forEach(function(p){ if(p.pago_em) f.pago += Number(p.valor)||0; else f.aPagar += Number(p.valor)||0; });
+    var hk = iso(hoje);
+    (r[2].data||[]).filter(ok).forEach(function(p){ if(p.vencimento < hk) f.vencidas.push(p); else f.proximas.push(p); });
+    state.fin = f;
+  }catch(e){ console.warn('financas', e); state.fin = state.fin || null; }
+}
+function valorEmEstoque(){
+  var tot = 0, n = 0;
+  itemsArray().forEach(function(it){ var l = custosDe(it); var q = Number(it.currentCount); if(l.length && q > 0){ tot += q * Number(l[0].custo_unit); n++; } });
+  return {tot: tot, n: n};
+}
+function finCard(){
+  if(!isAdmin()) return '';
+  var f = state.fin;
+  if(!f) return '<article class="bx bx-soon"><div><b style="font-size:1.05rem">Finanças</b><div class="bx-sub">Não foi possível carregar o resumo agora.</div></div><a class="btn btn-ghost btn-sm" href="https://financeiro.ocedro.app.br/" target="_blank" rel="noopener">Abrir financeiro</a></article>';
+  var mesTxt = f.mes.toLocaleDateString('pt-BR', {month:'long'});
+  var soma = function(l){ return l.reduce(function(a,p){ return a + (Number(p.valor)||0); }, 0); };
+  var dia = function(d){ var p = String(d).split('-'); return p[2] + '/' + p[1]; };
+  var forn = function(p){ var n = (p.fin_notas && p.fin_notas.fornecedor) || ''; return n.length > 34 ? n.slice(0,33) + '…' : n; };
+  var venc = f.vencidas.length ? '<div class="fin-alert">' + f.vencidas.length + (f.vencidas.length === 1 ? ' boleto vencido' : ' boletos vencidos') + ' · ' + brl(soma(f.vencidas)) + '</div>' : '';
+  var prox = f.proximas.slice(0,5).map(function(p){ return '<li><span>' + esc(forn(p)) + '</span><span>' + esc(dia(p.vencimento)) + ' · ' + brl(p.valor) + '</span></li>'; }).join('');
+  var ve = valorEmEstoque();
+  return '<article class="bx bx-fin">' +
+    '<div class="bx-label"><span>Finanças · ' + esc(mesTxt) + '</span><span>só você vê</span></div>' +
+    '<div class="fin-nums">' +
+      '<div><b>' + brl(f.compras) + '</b><span>compras no mês</span></div>' +
+      '<div><b>' + brl(f.aPagar) + '</b><span>a pagar no mês</span></div>' +
+      '<div><b>' + brl(f.pago) + '</b><span>pago no mês</span></div>' +
+      '<div><b>' + (ve.n ? brl(ve.tot) : '—') + '</b><span>' + (ve.n ? 'em estoque · ' + ve.n + (ve.n === 1 ? ' item com custo' : ' itens com custo') : 'em estoque · ligue os produtos no financeiro') + '</span></div>' +
+    '</div>' + venc +
+    (prox ? '<div class="bx-label" style="margin-top:4px"><span>Próximos boletos</span></div><ul class="fin-list">' + prox + '</ul>' : '<div class="bx-sub">Nenhum boleto em aberto até o fim do mês.</div>') +
+    '<div class="bx-sub">CMV: depois das fichas técnicas.</div>' +
+    '<a class="btn btn-ghost btn-sm" href="https://financeiro.ocedro.app.br/" target="_blank" rel="noopener">Abrir financeiro</a>' +
+  '</article>';
 }
 function brl(v){ return 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 function custosDe(it){ return (state.custos && it && state.custos[it.id]) || []; }
@@ -1154,7 +1215,7 @@ function renderHome(){
     (lastSes ? '<div class="bx-big" style="font-size:1.6rem">' + esc(SECTOR_LABEL[lastSes.sector]||lastSes.sector) + '</div><div class="bx-sub">' + esc(formatDateTimeBR(lastSes.createdAt)) + (lastSes.responsavel ? '<br>por ' + esc(lastSes.responsavel) : '') + '</div>'
       : '<div class="bx-sub">Nenhuma contagem finalizada ainda.</div>') + '</article>';
 
-  var soon = '<article class="bx bx-soon"><div><b style="font-size:1.05rem">Em breve: CMV e Finanças</b><div class="bx-sub">Vão aparecer aqui quando o módulo de finanças ficar pronto.</div></div><span class="mono" style="font-size:.72rem;color:var(--accent-strong)">EM BREVE</span></article>';
+  var soon = finCard();
 
   return hero + '<div class="bento">' + sectorCards + lowCard + exCard + itCard + gridCard + lastCard + soon + '</div><div style="height:12px"></div>';
 }
