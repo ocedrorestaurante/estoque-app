@@ -898,7 +898,7 @@ async function loadFinancas(){
       sb.from('fin_parcelas').select('valor,vencimento,pago_em,fin_notas(fornecedor,status)').is('pago_em', null).lt('vencimento', iso(fim)).order('vencimento',{ascending:true}).limit(500)
     ]);
     if(r[0].error) throw r[0].error; if(r[1].error) throw r[1].error; if(r[2].error) throw r[2].error;
-    var ok = function(p){ return !p.fin_notas || p.fin_notas.status !== 'a_conferir'; };
+    var ok = function(){ return true; };
     var f = {mes: ini, compras:0, aPagar:0, pago:0, vencidas:[], proximas:[]};
     (r[0].data||[]).forEach(function(n){ f.compras += Number(n.valor_total)||0; });
     (r[1].data||[]).filter(ok).forEach(function(p){ if(p.pago_em) f.pago += Number(p.valor)||0; else f.aPagar += Number(p.valor)||0; });
