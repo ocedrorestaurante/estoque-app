@@ -852,13 +852,52 @@ function extraWho(x){ return [x.responsavel, x.posto].filter(function(v){ return
 var reloadTimers = {};
 function scheduleReload(name){
   clearTimeout(reloadTimers[name]);
+  if(/^fin_/.test(String(name))){ reloadTimers[name] = setTimeout(function(){ loadCustos().then(render); }, 800); return; }
   reloadTimers[name] = setTimeout(function(){ loadTable(name).then(render); }, 250);
 }
 
 async function loadAll(){
   state.online = 'connecting'; render();
   await Promise.all(['items','suppliers','sessions','settings','label_docs','extra_requests','stock_moves'].map(loadTable));
+  await loadCustos();
   render();
+}
+
+// ---------- Custos (vêm das notas do Financeiro; só a gerência vê) ----------
+async function loadCustos(){
+  if(!sb || !isAdmin()){ state.custos = {}; return; }
+  try{
+    var r = await sb.from('fin_custos_itens').select('item_id,data_entrada,fornecedor,custo_unit,valor_unitario,unidade,fator')
+      .order('data_entrada', {ascending:false}).limit(5000);
+    if(r.error) throw r.error;
+    var c = {};
+    (r.data||[]).forEach(function(x){ (c[x.item_id] = c[x.item_id] || []).push(x); });
+    state.custos = c;
+  }catch(e){ console.warn('custos', e); state.custos = state.custos || {}; }
+}
+function brl(v){ return 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function custosDe(it){ return (state.custos && it && state.custos[it.id]) || []; }
+function custoTag(it){
+  var l = custosDe(it); if(!l.length) return '';
+  var u = Number(l[0].custo_unit), ant = l.find(function(x){ return Number(x.custo_unit) !== u; });
+  var seta = ant ? (u > Number(ant.custo_unit) ? ' ▲' : ' ▼') : '';
+  return '<span class="tag" title="Último custo, da nota de ' + esc(formatDateBRSafe(l[0].data_entrada)) + '">' + brl(u) + '/' + esc(it.unit || 'un') + seta + '</span>';
+}
+function formatDateBRSafe(d){ var p = String(d||'').slice(0,10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+function custoSecao(it){
+  if(!isAdmin()) return '';
+  var l = custosDe(it), un = esc(it.unit || 'un');
+  if(!l.length) return '<div class="field"><label>Custo</label><div class="field-help">Ainda sem custo. Ele aparece aqui quando uma nota com este produto for ligada a este item no Financeiro.</div></div>';
+  var u = l[0], lim = new Date(Date.now() - 90*864e5).toISOString().slice(0,10);
+  var rec = l.filter(function(x){ return String(x.data_entrada) >= lim; });
+  var media = rec.length ? rec.reduce(function(s,x){ return s + Number(x.custo_unit); }, 0) / rec.length : null;
+  var linhas = l.slice(0,6).map(function(x){
+    return '<div style="display:flex;justify-content:space-between;gap:10px;font-size:.82rem;padding:4px 0;border-bottom:1px dashed var(--line)"><span>' + formatDateBRSafe(x.data_entrada) + ' · ' + esc(x.fornecedor || '') + '</span><span style="white-space:nowrap;font-weight:600">' + brl(x.custo_unit) + '</span></div>';
+  }).join('');
+  return '<div class="field"><label>Custo (das notas do Financeiro)</label>' +
+    '<div style="font-size:1.05rem;font-weight:700">' + brl(u.custo_unit) + ' por ' + un + '</div>' +
+    '<div class="field-help">Última compra em ' + formatDateBRSafe(u.data_entrada) + ', ' + esc(u.fornecedor || '') + (media != null && rec.length > 1 ? ' · média dos últimos 90 dias: ' + brl(media) : '') + '</div>' +
+    '<div style="margin-top:6px">' + linhas + '</div></div>';
 }
 
 function subscribeRealtime(){
@@ -1475,7 +1514,7 @@ function renderCatalogItems(){
       return '' +
       '<div class="item-row">' +
         '<div class="item-main"><div class="item-name">'+esc(it.product)+'</div>' +
-        '<div class="item-sub">'+packTag(it)+(it.minStock!=null?'<span class="tag">mín '+fmtQty(it.minStock)+'</span>':'')+(supplierLabel(it)?'<span class="tag">'+esc(supplierLabel(it))+'</span>':'')+((it.barcodes&&it.barcodes.length)?'<span class="tag">'+it.barcodes.length+' cód.</span>':'')+'</div></div>' +
+        '<div class="item-sub">'+packTag(it)+(isAdmin()?custoTag(it):'')+(it.minStock!=null?'<span class="tag">mín '+fmtQty(it.minStock)+'</span>':'')+(supplierLabel(it)?'<span class="tag">'+esc(supplierLabel(it))+'</span>':'')+((it.barcodes&&it.barcodes.length)?'<span class="tag">'+it.barcodes.length+' cód.</span>':'')+'</div></div>' +
         '<div class="row-actions">' +
           '<button class="icon-btn" data-action="open-item-form" data-id="'+it.id+'">'+ICONS.edit+'</button>' +
           '<button class="icon-btn" data-action="delete-item" data-id="'+it.id+'">'+ICONS.trash+'</button>' +
@@ -2133,6 +2172,7 @@ function modalItemForm(m){
       '<div class="field"><label>Códigos de barras</label><input type="text" name="barcodes" autocomplete="off" placeholder="Se tiver mais de um, separe por vírgula" value="'+esc(((it&&it.barcodes)||[]).join(', '))+'"></div>' +
       '<label class="check-row"><input type="checkbox" name="daily"'+(it&&it.daily?' checked':'')+'> Entra na contagem diária</label>' +
       '<div class="field"><label>Observações</label><textarea name="notes">'+esc(it?it.notes:'')+'</textarea></div>' +
+      (it ? custoSecao(it) : '') +
       '<div class="modal-actions">' +
         (it && isAdmin() ? '<button type="button" class="btn btn-ghost" data-action="item-label" data-id="'+it.id+'" style="margin-right:auto">'+ICONS.labels+' Etiqueta</button>' : '') +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button>' +
